@@ -1058,9 +1058,66 @@ tbody tr:last-child td {
 .size-option:hover {
   border-color: #d8ad6966;
 }
+.group-picker,
+.group-controls,
+.group-stepper,
+.group-picker label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.group-picker {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 15px;
+}
+.group-picker label {
+  flex-direction: row;
+  font-size: 15px;
+  font-weight: 650;
+  color: inherit;
+}
+.group-picker label svg,
+.group-controls [aria-pressed='true'] {
+  color: var(--gold);
+}
+.group-controls [aria-pressed='true'] {
+  border-color: #d8ad6999;
+  background: #d8ad6914;
+}
+.group-stepper {
+  gap: 4px;
+}
+.group-stepper button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  background: var(--surface2);
+  border-radius: 7px;
+}
+.group-stepper button:hover:enabled {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.group-stepper input {
+  width: 60px;
+  height: 40px;
+  padding: 4px;
+  text-align: center;
+  font-weight: 650;
+  appearance: textfield;
+}
+.group-stepper input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.group-stepper [aria-invalid='true'] {
+  border-color: var(--red);
+}
 .config-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 .config-role {
@@ -1170,11 +1227,20 @@ tbody tr:last-child td {
   gap: 12px;
   flex-wrap: wrap;
 }
+.content:has(> .raid-grid) {
+  container-type: inline-size;
+}
 .raid-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 355px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 15px;
   align-items: start;
+}
+/* Keep four raids in two equal rows when only three would fit across. */
+@container (945px <= width < 1285px) {
+  .raid-grid:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .team-card {
   overflow: hidden;
@@ -1625,9 +1691,6 @@ tbody tr:last-child td {
   .table-toolbar {
     gap: 7px;
   }
-  .config-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .hero-copy {
     max-width: 80%;
   }
@@ -1861,8 +1924,9 @@ summary {
   .size-option small {
     white-space: normal;
   }
-  .config-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .group-controls {
+    flex: 1;
+    justify-content: flex-end;
   }
   .config-role {
     font-size: 12px;
@@ -1912,8 +1976,7 @@ summary {
   }
 }
 @media (max-width: 400px) {
-  .class-grid:has(.class-min),
-  .config-grid {
+  .class-grid:has(.class-min) {
     grid-template-columns: 1fr;
   }
   .raid-player-main .class-avatar,
@@ -1927,5 +1990,24 @@ summary {
   .class-summary {
     gap: 4px;
     font-size: 12px;
+  }
+}
+
+@media (max-width: 510px) {
+  .group-controls {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .config-grid {
+    gap: 6px;
+  }
+  .config-role {
+    flex-direction: column;
+    padding: 8px 2px;
+    gap: 3px;
+  }
+  .config-role strong,
+  .config-role .number-input {
+    margin-left: 0;
   }
 }

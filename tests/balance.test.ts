@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { generateTeams, balanceMetrics, maxCompleteTeams, movePlayer, roleStats } from '../src/balance';
+import {
+  generateTeams,
+  groupPlan,
+  balanceMetrics,
+  maxCompleteTeams,
+  movePlayer,
+  roleStats,
+} from '../src/balance';
 import {
   defaults,
   newPlayer,
@@ -162,19 +169,45 @@ describe('raid balancing', () => {
 });
 
 describe('templates and capacity', () => {
-  it.each(settings.templates)(
-    'fills two $size-player raids with the standard role mix',
-    ({ size, counts }) => {
-      const players = ROLES.flatMap((r) => Array.from({ length: 2 * counts[r] }, (_, i) => p(r + i, r, i)));
-      expect(maxCompleteTeams(players, counts)).toBe(2);
-      const { composition, warnings } = gen(players, counts);
-      expect(warnings).toEqual([]);
-      for (const team of composition!.teams) {
-        expect(team.members).toHaveLength(size);
-        for (const r of ROLES) expect(teamRole(team, r)).toHaveLength(counts[r]);
-      }
-    },
-  );
+  it.each([
+    [10, 2],
+    [10, 3],
+    [10, 4],
+    [20, 1],
+    [20, 2],
+    [40, 2],
+  ])('fills %i-player raids across %i groups', (size, groups) => {
+    const { counts } = settings.templates.find((t) => t.size === size)!;
+    const players = ROLES.flatMap((r) =>
+      Array.from({ length: groups * counts[r] }, (_, i) => p(r + i, r, i)),
+    );
+    expect(maxCompleteTeams(players, counts)).toBe(groups);
+    const { composition, warnings } = gen(players, counts, groups);
+    expect(warnings).toEqual([]);
+    expect(composition!.teams).toHaveLength(groups);
+    const ids = composition!.teams.flatMap((t) => t.members.map((m) => m.playerId));
+    expect(new Set(ids).size).toBe(players.length);
+    for (const team of composition!.teams) {
+      expect(team.members).toHaveLength(size);
+      for (const r of ROLES) expect(teamRole(team, r)).toHaveLength(counts[r]);
+    }
+  });
+  it('allows more groups than the roster can fill and keeps every requested card', () => {
+    const players = demoPlayers();
+    const plan = groupPlan(10, players.length, '4');
+    expect(plan).toMatchObject({ auto: 2, count: 4, slots: 40, valid: true });
+    const result = gen(players, standard, plan.count);
+    expect(result.composition!.teams).toHaveLength(4);
+    expect(balanceMetrics(result.composition!.teams, players, 100).fill).toBe(0.5);
+    expect(result.warnings.join(' ')).toContain('Missing');
+  });
+  it('keeps manual counts independent of headcount and bounds auto to the generation limits', () => {
+    expect(groupPlan(20, 60, '1')).toMatchObject({ auto: 3, count: 1, slots: 20 });
+    expect(groupPlan(10, 20, '5')).toMatchObject({ count: 5, valid: true });
+    expect(groupPlan(40, 1200)).toMatchObject({ count: 25, slots: 1000, valid: true });
+    expect(groupPlan(5, 1)).toMatchObject({ count: 1, max: 100 });
+    for (const value of ['', '0', '-1', '2.5', '51']) expect(groupPlan(20, 40, value).valid).toBe(false);
+  });
   it('finds an augmenting path through two hybrids and counts only full raids', () => {
     const players = [p('one', 'tank', 100, 'healer'), p('two', 'healer', 100, 'dps'), p('three', 'tank', 0)];
     const counts = { tank: 1, healer: 1, dps: 1 };
