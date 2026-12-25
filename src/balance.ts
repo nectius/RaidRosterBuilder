@@ -170,6 +170,19 @@ function signature(groups: Assignment[][]) {
       .sort(),
   );
 }
+// Match the workspace limits for saved compositions. Headcount only affects Auto.
+export function maxGroupCount(size: number) {
+  return Math.min(100, Math.floor(1000 / Math.max(1, size)));
+}
+
+export function groupPlan(size: number, available: number, requested?: string) {
+  const max = maxGroupCount(size);
+  const auto = Math.max(1, Math.min(max, Math.floor(available / Math.max(1, size))));
+  const count = requested === undefined ? auto : Number(requested);
+  const valid = Number.isInteger(count) && count >= 1 && count <= max;
+  return { max, auto, count, valid, slots: size * count };
+}
+
 export function generateTeams(all: Player[], settings: Settings, opt: GenerationOptions): GenerationResult {
   const players = all.filter(isAvailable),
     map = playerMap(players),
@@ -180,11 +193,10 @@ export function generateTeams(all: Player[], settings: Settings, opt: Generation
   if (
     !Number.isInteger(n) ||
     n < 1 ||
-    n > 100 ||
+    n > maxGroupCount(countTotal(counts)) ||
     ROLES.some((r) => !Number.isInteger(counts[r]) || counts[r] < 0) ||
     countTotal(counts) < 1 ||
-    countTotal(counts) > 500 ||
-    n * countTotal(counts) > 1000
+    countTotal(counts) > 500
   )
     return {
       composition: null,

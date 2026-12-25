@@ -14,6 +14,7 @@ import {
   Lock,
   LockOpen,
   Menu,
+  Minus,
   Plus,
   Search,
   Settings as SettingsIcon,
@@ -58,7 +59,7 @@ import {
   type Settings,
   type Team,
 } from './model';
-import { generateTeams, balanceMetrics, maxCompleteTeams, roleStats, movePlayer } from './balance';
+import { generateTeams, groupPlan, balanceMetrics, maxCompleteTeams, roleStats, movePlayer } from './balance';
 import {
   loadState,
   saveState,
@@ -1067,6 +1068,8 @@ function Dashboard({
     </>
   );
 }
+type RaidSize = 10 | 20 | 40 | 'custom' | 'full';
+
 function RaidBuilder({
   state,
   onComposition,
@@ -1087,7 +1090,7 @@ function RaidBuilder({
   notify: (s: string) => void;
 }) {
   const { players, settings, composition } = state;
-  const [size, setSize] = useState<10 | 20 | 40 | 'custom' | 'full'>(() => {
+  const [size, setSize] = useState<RaidSize>(() => {
       if (!composition) return 10;
       const counts = composition.teams[0].target;
       return (
@@ -1097,7 +1100,9 @@ function RaidBuilder({
       );
     }),
     [custom, setCustom] = useState<Counts>(composition?.teams[0].target ?? { tank: 2, healer: 2, dps: 6 }),
-    [requested, setRequested] = useState<number | null>(composition?.teams.length ?? null),
+    [groupCounts, setGroupCounts] = useState<Partial<Record<RaidSize, string>>>(() =>
+      composition ? { [size]: String(composition.teams.length) } : {},
+    ),
     [busy, setBusy] = useState(false),
     [warnings, setWarnings] = useState<string[]>([]),
     [selected, setSelected] = useState<string | null>(null),
@@ -1121,11 +1126,14 @@ function RaidBuilder({
       : size === 'custom'
         ? custom
         : settings.templates.find((t) => t.size === size)!.counts;
-  const raidSize = countTotal(template),
-    teamCount =
-      size === 'full'
-        ? 1
-        : (requested ?? Math.max(1, Math.min(100, Math.floor(available.length / Math.max(1, raidSize)))));
+  const raidSize = countTotal(template);
+  const requested = size === 'full' ? '1' : groupCounts[size];
+  const { count: teamCount, max, auto, valid, slots } = groupPlan(raidSize, available.length, requested);
+  const canGenerate = !busy && available.length > 0 && raidSize > 0 && raidSize <= 500 && valid;
+  function setGroupCount(value?: string) {
+    setGroupCounts((counts) => ({ ...counts, [size]: value }));
+    setWarnings([]);
+  }
   const assigned = new Set(composition?.teams.flatMap((t) => t.members.map((a) => a.playerId)) ?? []);
   const bench = available.filter((p) => !assigned.has(p.id));
   const metrics = composition ? balanceMetrics(composition.teams, players, settings.maxScore) : null;
@@ -1255,7 +1263,7 @@ function RaidBuilder({
         <div className="section-head">
           <div>
             <h2>Configure composition</h2>
-            <p>Choose raid size, role requirements and number of teams.</p>
+            <p>Choose a raid size and group count. Role slots are per group.</p>
           </div>
           <button className="text-button" onClick={() => onNavigate('settings')}>
             <SettingsIcon size={15} /> Balancing settings
@@ -1266,9 +1274,10 @@ function RaidBuilder({
             <button
               key={n}
               className={'size-option ' + (size === n ? 'selected' : '')}
+              aria-pressed={size === n}
               onClick={() => {
                 setSize(n);
-                setRequested(null);
+                setWarnings([]);
               }}
             >
               <span>
@@ -1286,7 +1295,63 @@ function RaidBuilder({
             </button>
           ))}
         </div>
-        <div className="config-grid">
+        {size !== 'full' && (
+          <div className="group-picker">
+            <div>
+              <label htmlFor="raid-groups">
+                <Layers size={17} /> Raid groups
+              </label>
+              <small id="group-summary" aria-live="polite">
+                {!valid ? (
+                  <span className="warning-text">Enter a whole number from 1 to {max}.</span>
+                ) : (
+                  <>
+                    {teamCount} × {raidSize} players · {slots} slots
+                  </>
+                )}
+              </small>
+            </div>
+            <div className="group-controls">
+              <button
+                className="btn"
+                aria-pressed={requested === undefined}
+                title="Use the number of groups that fit the available headcount"
+                onClick={() => setGroupCount()}
+              >
+                Auto ({auto})
+              </button>
+              <div className="group-stepper">
+                <button
+                  aria-label="Remove one group"
+                  disabled={!valid || teamCount <= 1}
+                  onClick={() => setGroupCount(String(teamCount - 1))}
+                >
+                  <Minus size={18} />
+                </button>
+                <input
+                  id="raid-groups"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={max}
+                  value={requested ?? auto}
+                  aria-invalid={!valid}
+                  aria-describedby="group-summary"
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setGroupCount(e.target.value)}
+                />
+                <button
+                  aria-label="Add one group"
+                  disabled={!valid || teamCount >= max}
+                  onClick={() => setGroupCount(String(teamCount + 1))}
+                >
+                  <Plus size={18} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="config-grid" role="group" aria-label="Roles per group">
           {ROLES.map((r) => (
             <label className="config-role" key={r}>
               <RoleIcon role={r} size={18} />
@@ -1303,48 +1368,29 @@ function RaidBuilder({
               )}
             </label>
           ))}
-          <label className="config-role">
-            <Layers size={18} />
-            <span>Teams</span>
-            {size === 'full' ? (
-              <strong>1</strong>
-            ) : (
-              <Num
-                value={teamCount}
-                min={1}
-                max={100}
-                label="Team count"
-                onChange={(v) => setRequested(Math.floor(v ?? 1))}
-              />
-            )}
-          </label>
         </div>
         <div className="builder-bottom">
           <div className="muted">
-            <strong className="plain-text">{available.length} available</strong> · {teamCount * raidSize}{' '}
-            requested slots{' '}
-            {size !== 'full' && requested !== null && (
-              <button className="text-button" onClick={() => setRequested(null)}>
-                Auto team count
-              </button>
-            )}{' '}
-            {available.length < teamCount * raidSize && (
-              <span className="warning-text"> · {teamCount * raidSize - available.length} short</span>
+            <strong className="plain-text">{available.length} available</strong>
+            {raidSize < 1 || raidSize > 500 ? (
+              <span className="warning-text"> · Choose 1–500 players per group.</span>
+            ) : (
+              valid && (
+                <>
+                  {slots > available.length && (
+                    <span className="warning-text"> · {slots - available.length} short</span>
+                  )}
+                  {slots < available.length && <> · At least {available.length - slots} on bench</>}
+                  {slots === available.length && <> · {slots} slots</>}
+                </>
+              )
             )}
           </div>
           <div className="button-row">
-            <button
-              disabled={busy || !available.length || !raidSize}
-              className="btn"
-              onClick={() => generate('shuffle')}
-            >
+            <button disabled={!canGenerate} className="btn" onClick={() => generate('shuffle')}>
               <Shuffle size={17} /> Balanced shuffle
             </button>
-            <button
-              disabled={busy || !available.length || !raidSize}
-              className="btn primary"
-              onClick={() => generate('optimize')}
-            >
+            <button disabled={!canGenerate} className="btn primary" onClick={() => generate('optimize')}>
               {busy ? <RotateCcw size={17} className="spin" /> : <Sparkles size={17} />}{' '}
               {busy ? 'Optimizing…' : 'Optimize teams'}
             </button>
@@ -1367,11 +1413,7 @@ function RaidBuilder({
             title="No raid teams generated"
             description="The balancer will distribute players based on eligible roles, scores and class composition."
           >
-            <button
-              className="btn primary"
-              disabled={!available.length || !raidSize || busy}
-              onClick={() => generate('optimize')}
-            >
+            <button className="btn primary" disabled={!canGenerate} onClick={() => generate('optimize')}>
               <Sparkles size={16} /> Generate first composition
             </button>
             {!available.length && (
@@ -1409,7 +1451,8 @@ function RaidBuilder({
                           : 'Needs attention'}
                 </h2>
                 <p>
-                  {composition.teams.length} teams · {assigned.size} assigned · {bench.length} benched
+                  {composition.teams.length} {composition.teams.length === 1 ? 'group' : 'groups'} ·{' '}
+                  {assigned.size} assigned · {bench.length} benched
                   {unratedAssigned > 0 ? ' · ' + unratedAssigned + ' unrated assignments' : ''}
                 </p>
                 <small title="Rating = (100 − largest normalized role-average gap) × fraction of filled slots. Unrated scores use midpoint.">
@@ -1692,7 +1735,7 @@ function RaidBuilder({
               setWarnings([]);
               setSize('custom');
               setCustom(c.teams[0].target);
-              setRequested(c.teams.length);
+              setGroupCounts((counts) => ({ ...counts, custom: String(c.teams.length) }));
             }}
           />
         </Dialog>
