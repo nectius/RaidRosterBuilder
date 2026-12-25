@@ -18,3 +18,10 @@ raid-teams*.txt
 .env*
 private/
 coverage/
+.vite/
+.wrangler/
+.dev.vars
+.dev.vars.*
+# The only file intended for publication from this directory is the headers.
+/public/*
+!/public/_headers
