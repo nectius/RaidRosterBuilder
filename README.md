@@ -4,7 +4,7 @@ RaidForge is a client-side React/TypeScript dashboard for guild officers. No API
 
 ## Get started
 
-1. Install Node.js 22 (see `.nvmrc`).
+1. Install Node.js 22.19 or a later 22.x release (see `.nvmrc`).
 2. Run `npm ci` and `npm run dev`.
 3. Open the local URL printed by Vite.
 4. Add players, bulk-paste name/class/role rows, load the optional demo, or import a RaidForge JSON backup.
@@ -33,25 +33,46 @@ The GitHub PR workflow runs the install, tests and build with read-only reposito
 RAIDFORGE_ROSTER=/absolute/path/to/private.json npm test
 ```
 
-## Deployment
+## Cloudflare Workers Static Assets
 
-### Cloudflare Pages (direct upload)
+The `raid-forge` Worker serves Vite's `dist/` with single-page application fallback for browser navigations. Root-relative URLs keep JS and CSS working on nested paths. There is no Worker script, backend, database, authentication or runtime secret. Cloudflare observability is enabled for hosting. RaidForge does not send local rosters or scores to Cloudflare. Avoid putting private data into URLs, which can appear in hosting logs.
 
-To package a clean release from the repository root with the zip utility, use a new archive name each time or remove the old archive first. Updating an existing ZIP can leave stale assets in it.
+### Connect GitHub once
+
+Cloudflare's [Workers Builds Git integration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) controls triggers and deployment credentials. A connection for a different repository does not enable builds for this one.
+
+1. When ready to publish, in **Workers & Pages** open the **raid-forge** Worker and connect its Git repository under **Settings → Builds**. For a new Worker, use **Create application → Import a repository**. Make sure the Cloudflare GitHub app can access `nectius/RaidRosterBuilder`.
+2. Select the settings below. Use the Cloudflare-managed build credentials. Do not add credentials to the app or repository.
+3. Keep preview builds disabled under **Branch control** if PRs must stay unpublished. Creating a connected Worker or enabling builds can start the first deployment. Enable production builds only when ready to release.
+
+| Setting | Value |
+| --- | --- |
+| Worker name | `raid-forge` (must match `wrangler.jsonc`) |
+| Repository | `nectius/RaidRosterBuilder` |
+| Root directory | Repository root |
+| Production branch | `main` |
+| Node version | 22 (at least 22.19 for Wrangler, see `.nvmrc`) |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Static assets | `./dist` from `wrangler.jsonc` |
+
+Once connected, pushes and merges to `main` trigger a build and deployment. Check the commit and build log in Cloudflare, then load the Worker URL and confirm the Overview opens. GitHub PR validation only tests, builds and runs Wrangler in dry-run mode. GitHub Pages is a separate manual-only workflow on `main` that builds with `--base=./` for repository subpaths.
+
+### Local validation and release
 
 ```sh
 npm ci
+npm test
 npm run build
-(cd dist && zip -r ../RaidForge-Cloudflare-Pages.zip index.html assets)
+npx wrangler deploy --dry-run
+npm run preview:cloudflare
 ```
 
-The Pages ZIP contains `index.html` and `assets/` at the root. In your Cloudflare account, go to Workers & Pages, create a Pages project with Direct Upload, name it (e.g. raid-forge), and upload the ZIP or extracted directory as prompted. Deploy, then open the provided pages.dev URL. Do **not** upload the private roster JSON to your public website; import it in the app instead.
+The preview script rebuilds and starts local Wrangler. The original `npm run preview` starts Vite. For an explicitly approved manual production release, `npm run deploy` builds and publishes with an authenticated Wrangler CLI. It is unnecessary for automatic Git builds.
 
-To build yourself, run `npm ci` / `npm run build`, then upload the contents of `dist/`. For Git integration, use build command `npm run build`, output directory `dist`, and Node.js 22. No environment secrets are required.
+### Asset privacy
 
-### GitHub Pages
-
-When ready to publish, choose Settings → Pages → Source → GitHub Actions. Deployment runs on pushes to `main` (including merges) or a manual run on `main`. Feature branch pushes and PR validation do not publish. The included `.github/workflows/deploy.yml` installs dependencies, tests, builds and publishes `dist`. Relative Vite asset paths support repo subpaths. Don't commit private exports, or place them in the public directory.
+Vite disables automatic copying of `public/` and emits only `public/_headers` alongside the app bundle. The headers restrict script sources, network connections, framing and browser permissions. Inline style attributes are permitted for class colors, bars and balance indicators. Never add private exports to source imports or `dist/`. Keep them outside the repository and use **Import / export** in the browser. Export a backup before switching between local, preview and production URLs because each origin has independent storage.
 
 ## Balancing methodology
 

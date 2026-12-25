@@ -14,3 +14,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Validate Workers Static Assets without publishing
+        run: |
+          cmp public/_headers dist/_headers
+          if find dist -type f \( -iname '*.json' -o -iname '*.csv' -o -iname '*.txt' \) -print -quit | grep -q .; then
+            echo "::error::Unexpected data file in the static asset directory"
+            exit 1
+          fi
+          npx wrangler deploy --dry-run
